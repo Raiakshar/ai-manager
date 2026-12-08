@@ -1,0 +1,85 @@
+#!/bin/bash
+# Sonu macOS launcher.
+#
+# Two modes:
+#   1. Self-contained bundle: the project was copied into
+#      Contents/Resources/ at build time, so this runs from anywhere.
+#   2. Developer mode: falls back to a project on disk via SONU_HOME or by
+#      walking up from the bundle location.
+#
+# Starts the local Sonu server, then launches the native window (Sonu binary)
+# which loads the UI — no browser tab required.
+
+set -e
+
+RESOURCES="$(cd "$(dirname "${BASH_SOURCE[0]}")/../Resources" && pwd)"
+
+# 1. Self-contained bundle project
+if [ -d "$RESOURCES/project/sonu_core" ]; then
+    PROJECT="$RESOURCES/project"
+else
+    # 2. Developer mode
+    if [ -n "$SONU_HOME" ] && [ -d "$SONU_HOME/sonu_core" ]; then
+        PROJECT="$SONU_HOME"
+    else
+        CANDIDATE="$(cd "$RESOURCES/.." && pwd)"  # Contents
+        CANDIDATE="$(cd "$CANDIDATE/.." && pwd)"  # Sonu.app
+        CANDIDATE="$(cd "$CANDIDATE/.." && pwd)"  # macapp
+        CANDIDATE="$(cd "$CANDIDATE/.." && pwd)"  # installer
+        CANDIDATE="$(cd "$CANDIDATE/.." && pwd)"  # sonu project
+        if [ -d "$CANDIDATE/sonu_core" ]; then
+            PROJECT="$CANDIDATE"
+        else
+            PROJECT="$(cd "$RESOURCES/../.." && pwd)"
+        fi
+    fi
+fi
+
+echo "🤖 Sonu — starting your personal assistant…"
+echo "   Project: $PROJECT"
+
+VENV="$PROJECT/.venv"
+PYTHON="$VENV/bin/python"
+if [ ! -x "$PYTHON" ]; then
+    echo "🔧 First run — installing Sonu (this may take a few minutes)…"
+    bash "$PROJECT/installer/install.sh" || true
+    PYTHON="$VENV/bin/python"
+fi
+
+# Start the local AI brain (Ollama) if it isn't already running, so Sonu always
+# responds. Never requires the user to open the Ollama app or anything else.
+if [ -f "$PROJECT/installer/ensure_ollama.sh" ]; then
+  bash "$PROJECT/installer/ensure_ollama.sh" || true
+elif command -v ollama >/dev/null 2>&1 && ! curl -s --max-time 3 "http://127.0.0.1:11434/api/version" >/dev/null 2>&1; then
+  nohup ollama serve >/dev/null 2>&1 &
+  for _ in $(seq 1 10); do
+    curl -s --max-time 3 "http://127.0.0.1:11434/api/version" >/dev/null 2>&1 && break
+    sleep 1
+  done
+fi
+
+PORT="${SONU_PORT:-8140}"
+BUNDLE_BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/MacOS/Sonu"
+
+# Start the server (headless), wait for it, then open the native window.
+(
+  cd "$PROJECT"
+  "$PYTHON" -m sonu_core --headless --port "$PORT" >>/tmp/sonu.log 2>&1 &
+  SERVER_PID=$!
+  for _ in $(seq 1 40); do
+    if curl -s "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1; then
+      break
+    fi
+    sleep 1
+  done
+
+  if [ -x "$BUNDLE_BIN" ]; then
+    SONU_URL="http://127.0.0.1:$PORT/" "$BUNDLE_BIN" &
+  else
+    # Fallback: open in default browser if the native binary is missing.
+    open "http://127.0.0.1:$PORT/"
+  fi
+  wait "$SERVER_PID"
+) &
+
+echo "✅ Sonu is running (window opening). Logs: /tmp/sonu.log"

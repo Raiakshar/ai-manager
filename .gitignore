@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# Sonu runtime state
+.sonu/
+tasks.json
+
+# OS
+.DS_Store
+
+# Editors
+.idea/
+.vscode/
+
+# Logs
+*.log
+
+# macOS app build artifact
+installer/macapp/Sonu.app/
+
+# Email credentials (never commit a real config; only the .example template)
+**/email_config.json

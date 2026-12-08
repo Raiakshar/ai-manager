@@ -1,0 +1,7 @@
+{
+  "_comment": "Sonu email config — fill in and save, OR use the ⚙️ Email button in the app. The real config lives at ~/.sonu/email_config.json. If you fill this file, Sonu copies it there on startup. Use an APP PASSWORD for Gmail/Outlook/iCloud, not your normal password.",
+  "host": "imap.gmail.com",
+  "port": 993,
+  "email": "youremail@gmail.com",
+  "password": "your-16-char-app-password"
+}

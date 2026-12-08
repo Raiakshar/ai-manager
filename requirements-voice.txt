@@ -1,0 +1,10 @@
+# Optional voice dependencies. Install only if you want hands-free speech.
+# STT (speech-to-text): local whisper
+faster-whisper>=1.0; platform_system != "Windows"
+# TTS (text-to-speech): macOS 'say' works out of the box; piper is optional
+# piper-tts
+# Wake word + hotkey + microphone (optional, fully offline)
+vosk>=0.3
+sounddevice>=0.4
+numpy>=1.24
+pynput>=1.7

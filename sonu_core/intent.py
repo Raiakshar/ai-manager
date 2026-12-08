@@ -1,0 +1,129 @@
+"""Turn a spoken sentence into one concrete action (tool + args).
+
+Primary path asks the local Ollama model for strict JSON; on any failure it
+falls back to deterministic keyword rules so the feature still works offline.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import urllib.request
+from dataclasses import dataclass, field
+
+DEFAULT_URL = "http://127.0.0.1:11434"
+DEFAULT_MODEL = "qwen2.5:7b"
+
+TOOLS = [
+    "chat", "email.check", "tasks.add", "tasks.list", "tasks.complete",
+    "computer.run", "business.sale", "business.expense", "business.report",
+    "business.customers",
+]
+
+SYSTEM = (
+    "You are Sonu's intent router. Convert the user's spoken command into ONE "
+    "tool call. Tools: " + ", ".join(TOOLS) + ". "
+    "Reply with ONLY minified JSON of the form {\"tool\": \"<tool>\", \"args\": {}} "
+    "and nothing else. Args per tool: tasks.add {title}; tasks.complete {query}; "
+    "business.sale {amount, category?, note?}; business.expense {amount, "
+    "category?, note?}; business.report {period?}; computer.run {command}; "
+    "for general questions use chat {message}."
+)
+
+
+@dataclass
+class Action:
+    tool: str
+    args: dict = field(default_factory=dict)
+
+
+def contains_wake(phrase: str, text: str) -> bool:
+    if not phrase or not text:
+        return False
+    return phrase.lower().strip() in text.lower()
+
+
+def _llm_json(transcript: str, model: str | None, url: str) -> str:
+    body = json.dumps({
+        "model": model or DEFAULT_MODEL,
+        "messages": [
+            {"role": "system", "content": SYSTEM},
+            {"role": "user", "content": transcript},
+        ],
+        "stream": False,
+    }).encode()
+    req = urllib.request.Request(
+        url + "/api/chat", data=body, headers={"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(req, timeout=30) as res:
+        data = json.loads(res.read().decode())
+    return data.get("message", {}).get("content", "")
+
+
+def _parse(text: str) -> Action | None:
+    match = re.search(r"\{.*\}", text or "", re.S)
+    if not match:
+        return None
+    try:
+        obj = json.loads(match.group(0))
+    except json.JSONDecodeError:
+        return None
+    tool = obj.get("tool")
+    if tool not in TOOLS:
+        return None
+    args = obj.get("args") or {}
+    if not isinstance(args, dict):
+        args = {}
+    return Action(tool, args)
+
+
+def _first_number(text: str) -> float | None:
+    match = re.search(r"\d+(?:\.\d+)?", text.replace(",", ""))
+    return float(match.group(0)) if match else None
+
+
+def _period(text: str) -> str:
+    if "month" in text:
+        return "month"
+    if "week" in text:
+        return "week"
+    if "year" in text or "all time" in text:
+        return "all"
+    return "day"
+
+
+def _rule_route(text: str) -> Action:
+    low = text.lower()
+    if "email" in low or "mail" in low or "inbox" in low:
+        return Action("email.check", {})
+    if "customer" in low:
+        return Action("business.customers", {})
+    if any(w in low for w in ("remind", "task", "todo", "to do")):
+        title = re.sub(
+            r"^(hey sonu[, ]*)?(please )?(remind me to|add (a )?task|todo)[:\s]*",
+            "", low,
+        ).strip()
+        return Action("tasks.add", {"title": title or text})
+    if any(w in low for w in ("sale", "sold")):
+        amount = _first_number(low)
+        return Action("business.sale", {"amount": amount} if amount else {})
+    if any(w in low for w in ("spent", "expense", "bought", "paid")):
+        amount = _first_number(low)
+        return Action("business.expense", {"amount": amount} if amount else {})
+    if any(w in low for w in ("how much", "report", "profit", "earn", "made", "revenue")):
+        return Action("business.report", {"period": _period(low)})
+    if any(low.startswith(w) or f" {w}" in low for w in ("open ", "run ", "launch ", "start ")):
+        return Action("computer.run", {"command": text})
+    return Action("chat", {"message": text})
+
+
+def route(transcript: str, *, llm=None, model: str | None = None,
+          url: str = DEFAULT_URL) -> Action:
+    caller = llm or _llm_json
+    try:
+        action = _parse(caller(transcript, model, url))
+        if action is not None:
+            return action
+    except Exception:  # noqa: BLE001
+        pass
+    return _rule_route(transcript)

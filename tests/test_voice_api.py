@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from sonu_core import app as app_module
+from sonu_core.business import BusinessStore
+from sonu_core.intent import Action
+
+client = TestClient(app_module.app)
+
+
+class FakeTTS:
+    def __init__(self):
+        self.spoken = []
+
+    def speak(self, text):
+        self.spoken.append(text)
+        return True
+
+    def available(self):
+        return True
+
+
+@pytest.fixture(autouse=True)
+def fake_tts(monkeypatch):
+    tts = FakeTTS()
+    monkeypatch.setattr(app_module, "_tts", tts)
+    return tts
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    b = BusinessStore(tmp_path / "business.json")
+    monkeypatch.setattr(app_module, "_business", b)
+    return b
+
+
+def test_voice_command_routes_to_business(store, monkeypatch, fake_tts):
+    monkeypatch.setattr(
+        app_module.intent, "route",
+        lambda text: Action("business.sale", {"amount": 500}),
+    )
+    res = client.post("/api/voice/command", json={"text": "log a sale of 500"})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["tool"] == "business.sale"
+    assert "500" in body["reply"]
+    assert len(store.transactions()) == 1
+    assert fake_tts.spoken == [body["reply"]]
+
+
+def test_voice_command_routes_to_task(monkeypatch, tmp_path):
+    from sonu_core.tasks import TaskStore
+    monkeypatch.setattr(app_module, "_store", TaskStore(tmp_path / "tasks.json"))
+    monkeypatch.setattr(
+        app_module.intent, "route",
+        lambda text: Action("tasks.add", {"title": "call supplier"}),
+    )
+    res = client.post("/api/voice/command", json={"text": "remind me to call supplier"})
+    assert res.status_code == 200
+    assert "call supplier" in res.json()["reply"].lower()
+
+
+def test_voice_command_empty_text():
+    res = client.post("/api/voice/command", json={"text": ""})
+    assert res.status_code == 400
+
+
+def test_business_sale_endpoint(store):
+    res = client.post("/api/business/sale", json={"amount": 250, "category": "coffee"})
+    assert res.status_code == 200
+    assert res.json()["amount"] == 250.0
+
+
+def test_business_sale_invalid(store):
+    res = client.post("/api/business/sale", json={"amount": -10})
+    assert res.status_code == 400
+
+
+def test_business_summary_endpoint(store):
+    client.post("/api/business/sale", json={"amount": 400})
+    client.post("/api/business/expense", json={"amount": 100})
+    res = client.get("/api/business/summary?period=day")
+    body = res.json()
+    assert body["revenue"] == 400.0
+    assert body["profit"] == 300.0
+
+
+def test_listener_status_default():
+    res = client.get("/api/voice/listener/status")
+    assert res.status_code == 200
+    assert "running" in res.json()
