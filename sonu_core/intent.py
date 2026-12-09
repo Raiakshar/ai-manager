@@ -17,7 +17,8 @@ DEFAULT_MODEL = "qwen2.5:7b"
 TOOLS = [
     "chat", "email.check", "tasks.add", "tasks.list", "tasks.complete",
     "computer.run", "business.sale", "business.expense", "business.report",
-    "business.customers",
+    "business.customers", "web.search", "web.price",
+    "music.play", "music.pause", "music.next", "music.resume",
 ]
 
 SYSTEM = (
@@ -28,6 +29,8 @@ SYSTEM = (
     "business.sale {amount, category?, note?}; business.expense {amount, "
     "category?, note?}; business.report {period?}; computer.run {command}; "
     "for general questions use chat {message}."
+    " web.search {query}; web.price {item}; music.play {query}; "
+    "music.pause {}; music.next {}; music.resume {}."
 )
 
 
@@ -92,8 +95,28 @@ def _period(text: str) -> str:
     return "day"
 
 
+def _clean_query(text: str, prefixes: str) -> str:
+    q = re.sub(
+        r"^(hey sonu[, ]*)?(please )?(" + prefixes + r")\s+", "", text.lower()
+    ).strip()
+    return q or text
+
+
 def _rule_route(text: str) -> Action:
     low = text.lower()
+    music_words = any(w in low for w in ("music", "song", "spotify", "track"))
+
+    if music_words and any(w in low for w in ("pause", "stop", "resume", "continue")):
+        if any(w in low for w in ("resume", "continue")):
+            return Action("music.resume", {})
+        return Action("music.pause", {})
+    if music_words and any(w in low for w in ("next", "skip")):
+        return Action("music.next", {})
+    if any(w in low for w in ("play ", "song", "music", "spotify")) and "play" in low:
+        query = _clean_query(text, r"play( the song)?")
+        query = re.sub(r"\s+on spotify.*$", "", query).strip() or query
+        return Action("music.play", {"query": query})
+
     if "email" in low or "mail" in low or "inbox" in low:
         return Action("email.check", {})
     if "customer" in low:
@@ -104,14 +127,30 @@ def _rule_route(text: str) -> Action:
             "", low,
         ).strip()
         return Action("tasks.add", {"title": title or text})
+    if any(w in low for w in ("report", "revenue", "profit", "earn", "make", "made", "income")):
+        return Action("business.report", {"period": _period(low)})
+    if any(w in low for w in ("price", "cost", "how much is", "how much does", "rate of")):
+        item = _clean_query(
+            text,
+            r"(what'?s the price of|what is the price of|price of|how much is|"
+            r"how much does|how much are|cost of|rate of)",
+        )
+        return Action("web.price", {"item": item})
     if any(w in low for w in ("sale", "sold")):
         amount = _first_number(low)
         return Action("business.sale", {"amount": amount} if amount else {})
     if any(w in low for w in ("spent", "expense", "bought", "paid")):
         amount = _first_number(low)
         return Action("business.expense", {"amount": amount} if amount else {})
-    if any(w in low for w in ("how much", "report", "profit", "earn", "made", "revenue")):
-        return Action("business.report", {"period": _period(low)})
+    if any(w in low for w in ("search", "look up", "lookup", "who is", "who was",
+                              "what is", "what's", "news about", "news on",
+                              "tell me about")):
+        query = _clean_query(
+            text,
+            r"(search for|search|look up|lookup|who is|who was|what is|what'?s|"
+            r"news about|news on|tell me about)",
+        )
+        return Action("web.search", {"query": query})
     if any(low.startswith(w) or f" {w}" in low for w in ("open ", "run ", "launch ", "start ")):
         return Action("computer.run", {"command": text})
     return Action("chat", {"message": text})

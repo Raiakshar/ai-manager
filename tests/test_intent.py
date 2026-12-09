@@ -47,3 +47,31 @@ def test_rule_routes_customers():
 def test_defaults_to_chat():
     action = route("tell me a joke", llm=_fake_llm("{}"))
     assert action.tool == "chat"
+
+
+def test_rule_routes_price():
+    action = route("what is the price of iPhone 15", llm=_fake_llm("{}"))
+    assert action.tool == "web.price"
+    assert "iphone" in action.args["item"].lower()
+
+
+def test_rule_routes_search():
+    action = route("search who invented the telephone", llm=_fake_llm("{}"))
+    assert action.tool == "web.search"
+    assert "telephone" in action.args["query"].lower()
+
+
+def test_rule_routes_music_play():
+    action = route("play Shape of You on Spotify", llm=_fake_llm("{}"))
+    assert action.tool == "music.play"
+    assert "shape of you" in action.args["query"].lower()
+
+
+def test_rule_routes_music_controls():
+    assert route("pause the music", llm=_fake_llm("{}")).tool == "music.pause"
+    assert route("next song", llm=_fake_llm("{}")).tool == "music.next"
+
+
+def test_report_still_wins_over_price():
+    action = route("how much did I make this week", llm=_fake_llm("{}"))
+    assert action.tool == "business.report"
