@@ -22,12 +22,14 @@ except Exception:  # noqa: BLE001
 
 from . import chat
 from . import intent
+from . import web
 from .business import BusinessStore, default_business
 from .email_check import EmailChecker, EmailError, summarize
 from .email_config import default_email_config
 from .executor import default_executor
 from .memory import default_memory, extract_facts
 from .models import ModelStatus  # noqa: F401
+from .music import SpotifyClient
 from .profile import default_profile
 from .tasks import TaskStore, default_store
 from .voice import default_stt, default_tts
@@ -46,6 +48,15 @@ _email = default_email_config()
 _business: BusinessStore = default_business()
 _voice_cfg = default_voice_config()
 _listener = None
+
+_music_client = None
+
+
+def _get_music() -> "SpotifyClient":
+    global _music_client
+    if _music_client is None:
+        _music_client = SpotifyClient()
+    return _music_client
 
 _home = Path(os.environ.get("SONU_HOME", str(Path.home() / ".sonu")))
 
@@ -370,6 +381,42 @@ def _run_action(action: "intent.Action") -> str:
             if result.get("ran"):
                 return f"Done. {(result.get('output') or '').strip()[:200]}"
             return "That command needs your approval on screen."
+        if tool == "web.price":
+            item = args.get("item") or args.get("query") or ""
+            result = web.price(item)
+            answer = (result.get("answer") or "").strip() or "I couldn't find a price."
+            if not result.get("confident") and item:
+                web.open_page(item)
+                answer += " I also opened a search in your browser."
+            return answer
+        if tool == "web.search":
+            query = args.get("query") or ""
+            results = web.search(query)
+            if not results:
+                if query:
+                    web.open_page(query)
+                return "I couldn't find that, so I opened a browser search."
+            top = results[0]
+            return (top.get("snippet") or top.get("title") or "")[:300]
+        if tool in ("music.play", "music.pause", "music.next", "music.resume"):
+            client_ = _get_music()
+            if tool == "music.play":
+                result = client_.play(args.get("query") or "")
+                if result.get("ok"):
+                    return f"Playing {result.get('playing', '')}."
+            elif tool == "music.pause":
+                result = client_.pause()
+                if result.get("ok"):
+                    return "Paused the music."
+            elif tool == "music.next":
+                result = client_.next()
+                if result.get("ok"):
+                    return "Skipped to the next track."
+            else:
+                result = client_.resume()
+                if result.get("ok"):
+                    return "Resumed the music."
+            return result.get("error") or "Spotify command failed."
         if tool == "business.sale":
             tx = _business.add_sale(args.get("amount"), category=args.get("category", ""),
                                     note=args.get("note", ""))

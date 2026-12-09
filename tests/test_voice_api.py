@@ -91,3 +91,50 @@ def test_listener_status_default():
     res = client.get("/api/voice/listener/status")
     assert res.status_code == 200
     assert "running" in res.json()
+
+
+def test_voice_command_web_price(monkeypatch):
+    monkeypatch.setattr(app_module.intent, "route",
+                        lambda text: Action("web.price", {"item": "iPhone"}))
+    monkeypatch.setattr(app_module.web, "price",
+                        lambda item: {"answer": "Rs 79900", "confident": True,
+                                      "results": [], "query": item})
+    res = client.post("/api/voice/command", json={"text": "price of iphone"})
+    assert res.status_code == 200
+    assert "79900" in res.json()["reply"]
+
+
+def test_voice_command_web_price_opens_browser(monkeypatch):
+    opened = {}
+    monkeypatch.setattr(app_module.intent, "route",
+                        lambda text: Action("web.price", {"item": "iPhone"}))
+    monkeypatch.setattr(app_module.web, "price",
+                        lambda item: {"answer": "reviews", "confident": False,
+                                      "results": [], "query": item})
+    monkeypatch.setattr(app_module.web, "open_page", lambda q: opened.setdefault("q", q) or True)
+    client.post("/api/voice/command", json={"text": "price of iphone"})
+    assert opened["q"] == "iPhone"
+
+
+def test_voice_command_music_play(monkeypatch):
+    class FakeMusic:
+        def play(self, query):
+            return {"ok": True, "playing": "Song"}
+
+    monkeypatch.setattr(app_module.intent, "route",
+                        lambda text: Action("music.play", {"query": "Song"}))
+    monkeypatch.setattr(app_module, "_get_music", lambda: FakeMusic())
+    res = client.post("/api/voice/command", json={"text": "play song"})
+    assert "Song" in res.json()["reply"]
+
+
+def test_voice_command_music_unconfigured(monkeypatch):
+    class FakeMusic:
+        def play(self, query):
+            return {"ok": False, "error": "Spotify isn't set up yet."}
+
+    monkeypatch.setattr(app_module.intent, "route",
+                        lambda text: Action("music.play", {"query": "Song"}))
+    monkeypatch.setattr(app_module, "_get_music", lambda: FakeMusic())
+    res = client.post("/api/voice/command", json={"text": "play song"})
+    assert "Spotify" in res.json()["reply"]
