@@ -75,3 +75,8 @@ def test_rule_routes_music_controls():
 def test_report_still_wins_over_price():
     action = route("how much did I make this week", llm=_fake_llm("{}"))
     assert action.tool == "business.report"
+
+
+def test_make_reservation_not_report():
+    action = route("make a reservation for two", llm=_fake_llm("{}"))
+    assert action.tool != "business.report"

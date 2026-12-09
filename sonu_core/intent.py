@@ -127,7 +127,12 @@ def _rule_route(text: str) -> Action:
             "", low,
         ).strip()
         return Action("tasks.add", {"title": title or text})
-    if any(w in low for w in ("report", "revenue", "profit", "earn", "make", "made", "income")):
+    if (
+        any(w in low for w in ("report", "revenue", "profit", "income",
+                               "earnings", "sales total"))
+        or (("how much" in low or "how many" in low)
+            and re.search(r"\b(make|made|earn|earned)\b", low))
+    ):
         return Action("business.report", {"period": _period(low)})
     if any(w in low for w in ("price", "cost", "how much is", "how much does", "rate of")):
         item = _clean_query(
