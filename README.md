@@ -31,6 +31,25 @@ Enable the always-on listener with:
 Install optional voice deps first: `pip install -r requirements-voice.txt`.
 Without them, Sonu still runs; only wake word/hotkey are disabled.
 
+### Online Tools (v0.3)
+
+With `pip install -r requirements-online.txt` installed, you can ask by voice:
+
+- "what's the price of <item>" — speaks the best price found and opens a browser
+  search when unsure
+- "search / look up / who is / latest news on <topic>" — speaks a short answer
+- "play <song> on Spotify" / "pause the music" / "next song" — controls Spotify
+
+**Spotify setup (one time):**
+1. Create an app at https://developer.spotify.com and add redirect URI
+   `http://127.0.0.1:8888/callback`.
+2. Save credentials to `~/.sonu/spotify.json`:
+   `{"client_id": "...", "client_secret": "...", "redirect_uri": "http://127.0.0.1:8888/callback"}`
+3. Keep Spotify open on a device; the first "play" opens a browser to approve.
+
+Only search text / Spotify requests leave the machine. Email and personal data
+stay local. Missing deps or no Spotify login degrade gracefully.
+
 ---
 
 ## How it works

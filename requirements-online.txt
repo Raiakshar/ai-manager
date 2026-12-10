@@ -1,0 +1,3 @@
+# Optional online tools. Install only if you want web search + Spotify.
+ddgs>=6
+spotipy>=2.23
