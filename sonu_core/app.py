@@ -383,7 +383,12 @@ def _run_action(action: "intent.Action") -> str:
             return "That command needs your approval on screen."
         if tool == "web.price":
             item = args.get("item") or args.get("query") or ""
-            result = web.price(item)
+            if not web.available():
+                return "Online search isn't set up. Install requirements-online."
+            try:
+                result = web.price(item, raise_errors=True)
+            except Exception:  # noqa: BLE001
+                return "Couldn't reach the internet right now."
             answer = (result.get("answer") or "").strip() or "I couldn't find a price."
             if not result.get("confident") and item:
                 web.open_page(item)
@@ -391,7 +396,12 @@ def _run_action(action: "intent.Action") -> str:
             return answer
         if tool == "web.search":
             query = args.get("query") or ""
-            results = web.search(query)
+            if not web.available():
+                return "Online search isn't set up. Install requirements-online."
+            try:
+                results = web.search(query, raise_errors=True)
+            except Exception:  # noqa: BLE001
+                return "Couldn't reach the internet right now."
             if not results:
                 if query:
                     web.open_page(query)

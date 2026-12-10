@@ -96,9 +96,9 @@ def test_listener_status_default():
 def test_voice_command_web_price(monkeypatch):
     monkeypatch.setattr(app_module.intent, "route",
                         lambda text: Action("web.price", {"item": "iPhone"}))
+    monkeypatch.setattr(app_module.web, "available", lambda: True)
     monkeypatch.setattr(app_module.web, "price",
-                        lambda item: {"answer": "Rs 79900", "confident": True,
-                                      "results": [], "query": item})
+                        lambda item, **kw: {"answer": "Rs 79900", "confident": True, "results": [], "query": item})
     res = client.post("/api/voice/command", json={"text": "price of iphone"})
     assert res.status_code == 200
     assert "79900" in res.json()["reply"]
@@ -108,9 +108,9 @@ def test_voice_command_web_price_opens_browser(monkeypatch):
     opened = {}
     monkeypatch.setattr(app_module.intent, "route",
                         lambda text: Action("web.price", {"item": "iPhone"}))
+    monkeypatch.setattr(app_module.web, "available", lambda: True)
     monkeypatch.setattr(app_module.web, "price",
-                        lambda item: {"answer": "reviews", "confident": False,
-                                      "results": [], "query": item})
+                        lambda item, **kw: {"answer": "reviews", "confident": False, "results": [], "query": item})
     monkeypatch.setattr(app_module.web, "open_page", lambda q: opened.setdefault("q", q) or True)
     client.post("/api/voice/command", json={"text": "price of iphone"})
     assert opened["q"] == "iPhone"
@@ -138,3 +138,23 @@ def test_voice_command_music_unconfigured(monkeypatch):
     monkeypatch.setattr(app_module, "_get_music", lambda: FakeMusic())
     res = client.post("/api/voice/command", json={"text": "play song"})
     assert "Spotify" in res.json()["reply"]
+
+def test_voice_command_web_missing_dependency(monkeypatch):
+    monkeypatch.setattr(app_module.intent, "route",
+                        lambda text: Action("web.search", {"query": "telephone"}))
+    monkeypatch.setattr(app_module.web, "available", lambda: False)
+    res = client.post("/api/voice/command", json={"text": "search telephone"})
+    assert res.status_code == 200
+    assert "isn't set up" in res.json()["reply"]
+
+
+def test_voice_command_web_search_network_error(monkeypatch):
+    def boom(query, **kw):
+        raise RuntimeError("net down")
+    monkeypatch.setattr(app_module.intent, "route",
+                        lambda text: Action("web.search", {"query": "telephone"}))
+    monkeypatch.setattr(app_module.web, "available", lambda: True)
+    monkeypatch.setattr(app_module.web, "search", boom)
+    res = client.post("/api/voice/command", json={"text": "search telephone"})
+    assert res.status_code == 200
+    assert "internet" in res.json()["reply"]
